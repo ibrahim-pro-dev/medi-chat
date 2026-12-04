@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediChat — Smart Medicine Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">MediChat</div>
+        <div class="brand-tag">AI Medicine Assistant</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">Checking…</span></span>
+      <span class="today" id="today"></span>
+      <div class="avatar" title="Pharmacy worker">PW</div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <nav aria-label="Main navigation">
+        <button class="nav-item active" data-view="home"><span class="nav-icon">⌂</span> Home</button>
+        <button class="nav-item" data-view="search"><span class="nav-icon">⌕</span> Search Medicine</button>
+        <button class="nav-item" data-view="billing"><span class="nav-icon">▤</span> Billing</button>
+        <button class="nav-item" data-view="database"><span class="nav-icon">▦</span> Database</button>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span> Settings</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="safety-mini">Verified data · Local AI<br />Offline billing</div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- HOME -->
+      <section class="view active" id="view-home">
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow">HealthFirst · Always online</div>
+            <h1>Welcome to <span>MediChat!</span></h1>
+            <p class="hero-sub">Smart Medicine Assistant — get accurate medicine information, voice assistance and generate bills with ease.</p>
+            <div class="hero-search">
+              <div class="search-wrap" id="homeSearchWrap">
+                <span class="search-symbol">⌕</span>
+                <input id="homeSearch" type="search" autocomplete="off" placeholder="Search for a medicine (e.g. Paracetamol, Dolo 650, Pan 40…)" />
+                <button class="btn btn-primary" id="homeSearchBtn">Search</button>
+                <div class="suggestions" id="homeSuggestions" hidden></div>
+              </div>
+            </div>
+            <div class="hero-note">Medicine Search → Database → RAG + AI → Display → Voice → Billing</div>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="orb orb-one"></div><div class="orb orb-two"></div>
+            <div class="art-card">
+              <div class="art-line w70"></div><div class="art-line w90"></div>
+              <div class="art-line w50"></div>
+              <div class="art-pill">✓ Verified info</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-title">Quick Access</div>
+        <div class="cards-grid">
+          <button class="quick-card" data-view="search">
+            <span class="quick-icon teal">⌕</span>
+            <strong>Search Medicine</strong>
+            <span>Find medicine details instantly by brand or generic name.</span>
+            <em>Open search →</em>
+          </button>
+          <button class="quick-card" id="quickVoice">
+            <span class="quick-icon blue">◖))</span>
+            <strong>Voice Assistant</strong>
+            <span>Listen to medicine information aloud in your language.</span>
+            <em>Try speaking →</em>
+          </button>
+          <button class="quick-card" data-view="billing">
+            <span class="quick-icon amber">▤</span>
+            <strong>Generate Bill</strong>
+            <span>Confirm items and create a bill at the counter.</span>
+            <em>Open billing →</em>
+          </button>
+          <button class="quick-card" data-view="database">
+            <span class="quick-icon violet">▦</span>
+            <strong>View Database</strong>
+            <span>Explore the local verified medicine database.</span>
+            <em>Browse records →</em>
+          </button>
+        </div>
+
+        <div class="chat-panel" id="homeChat">
+          <div class="chat-head">
+            <div class="chat-title"><span class="bot-avatar">✚</span> Ask MediChat</div>
+            <div class="chat-meta">Powered by local AI &amp; verified sources</div>
+          </div>
+          <div class="chat-body" id="chatBody" aria-live="polite">
+            <div class="bubble bot">Hi! Ask me what a medicine is used for, or type a brand name. I answer only from the verified database.</div>
+          </div>
+          <form class="chat-input" id="chatForm">
+            <input id="chatInput" autocomplete="off" placeholder="Type your question or use voice…" />
+            <button type="button" class="icon-btn" id="micBtn" title="Voice input">🎙</button>
+            <button type="submit" class="btn btn-primary" id="sendBtn">Send</button>
+          </form>
+          <div class="chat-foot">
+            <label><input type="checkbox" id="readAloud" /> Read answers aloud</label>
+            <span class="disclaimer">Educational use only — not medical advice.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEARCH -->
+      <section class="view" id="view-search">
+        <div class="view-head">
+          <div><div class="eyebrow">Step 1 · Medicine Selection</div><h2>Search Medicine</h2></div>
+          <p class="view-lead">Search by brand, generic name, or what it is used for. Select a result to see verified details.</p>
+        </div>
+        <div class="search-layout">
+          <div class="panel">
+            <div class="search-wrap large" id="detailSearchWrap">
+              <span class="search-symbol">⌕</span>
+              <input id="detailSearch" type="search" autocomplete="off" placeholder="Search a medicine…" />
+              <div class="suggestions" id="detailSuggestions" hidden></div>
+            </div>
+            <div class="result-list" id="resultList">
+              <div class="empty-state">Type a name to see matches from the local database.</div>
+            </div>
+          </div>
+          <div class="panel detail-panel" id="detailPanel">
+            <div class="empty-state" id="detailEmpty">Select a medicine to view purpose, composition, age information and source.</div>
+            <div id="detailContent" hidden>
+              <div class="detail-top">
+                <div>
+                  <div class="detail-kind" id="detailKind">Brand</div>
+                  <h3 id="detailName">—</h3>
+                  <div class="detail-generic" id="detailGeneric">—</div>
+                </div>
+                <span class="verified-badge">✓ Verified source</span>
+              </div>
+              <dl class="detail-grid">
+                <div><dt>Purpose &amp; uses</dt><dd id="detailUse">—</dd></div>
+                <div><dt>Composition / generic</dt><dd id="detailComposition">—</dd></div>
+                <div><dt>Category</dt><dd id="detailCategory">—</dd></div>
+                <div><dt>Age information</dt><dd id="detailAge">—</dd></div>
+                <div><dt>Brand names</dt><dd id="detailBrands">—</dd></div>
+                <div><dt>Source</dt><dd id="detailSource">—</dd></div>
+              </dl>
+              <div class="detail-actions">
+                <button class="btn btn-outline" id="detailSpeak">◖)) Read aloud</button>
+                <button class="btn btn-outline" id="detailAsk">✚ Ask AI</button>
+                <button class="btn btn-primary" id="detailAdd">+ Add to bill</button>
+              </div>
+              <div class="safety-strip">Always verify the prescription, patient identity, dose, allergies and expiry before use.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BILLING -->
+      <section class="view" id="view-billing">
+        <div class="view-head">
+          <div><div class="eyebrow">Step 6 · Billing</div><h2>Generate Bill</h2></div>
+          <p class="view-lead">Worker confirms the medicine and quantity before the final bill is created.</p>
+        </div>
+        <div class="billing-layout">
+          <div class="panel">
+            <div class="panel-title">Current bill</div>
+            <div class="field-row">
+              <label>Worker name<input id="workerName" type="text" placeholder="Enter worker name" /></label>
+              <button class="btn btn-outline" id="clearCart">Clear cart</button>
+            </div>
+            <table class="cart-table">
+              <thead><tr><th>Medicine</th><th>Qty</th><th>Unit price</th><th>Total</th><th></th></tr></thead>
+              <tbody id="cartBody"><tr><td colspan="5" class="empty-state">No items yet — add one from Search Medicine.</td></tr></tbody>
+            </table>
+            <div class="totals">
+              <div><span>Items</span><strong id="cartItems">0</strong></div>
+              <div class="grand"><span>Grand total</span><strong id="cartTotal">0.00</strong></div>
+            </div>
+            <label class="confirm-line"><input type="checkbox" id="workerConfirm" /> I confirm the medicines, quantities and prices are correct.</label>
+            <button class="btn btn-primary wide" id="generateBill" disabled>Generate final bill</button>
+            <div class="form-message" id="billMessage"></div>
+          </div>
+          <div class="panel invoice-panel">
+            <div class="panel-title">Bill preview <button class="btn btn-mini" id="printBill" hidden>Print</button></div>
+            <div id="invoice" class="invoice empty-state">Bill will appear here after confirmation.</div>
+            <div class="panel-title sub">Recent bills</div>
+            <div id="billHistory" class="bill-history">No bills yet.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DATABASE -->
+      <section class="view" id="view-database">
+        <div class="view-head">
+          <div><div class="eyebrow">Step 2 · Database</div><h2>Medicine Database</h2></div>
+          <p class="view-lead" id="dbCount">Loading verified records…</p>
+        </div>
+        <div class="panel">
+          <div class="panel-title">Filter <input id="dbFilter" type="search" placeholder="Filter records…" /></div>
+          <div class="table-scroll">
+            <table class="db-table">
+              <thead><tr><th>#</th><th>Name</th><th>Generic</th><th>Category</th><th>Use</th><th>Source</th></tr></thead>
+              <tbody id="dbBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings">
+        <div class="view-head">
+          <div><div class="eyebrow">Configuration</div><h2>Settings</h2></div>
+          <p class="view-lead">Local AI, voice language and database controls.</p>
+        </div>
+        <div class="settings-grid">
+          <div class="panel">
+            <div class="panel-title">Voice assistant</div>
+            <label>Language
+              <select id="ttsLang">
+                <option value="en-US">English (US)</option>
+                <option value="en-GB">English (UK)</option>
+                <option value="hi-IN">हिन्दी (Hindi)</option>
+                <option value="ta-IN">தமிழ் (Tamil)</option>
+                <option value="te-IN">తెలుగు (Telugu)</option>
+                <option value="bn-IN">বাংলা (Bengali)</option>
+                <option value="mr-IN">मराठी (Marathi)</option>
+                <option value="ur-IN">اردو (Urdu)</option>
+              </select>
+            </label>
+            <label>Speaking rate <span id="rateValue">1.0</span>
+              <input id="ttsRate" type="range" min="0.5" max="1.6" step="0.1" value="1" />
+            </label>
+            <button class="btn btn-outline" id="testVoice">Test voice</button>
+          </div>
+          <div class="panel">
+            <div class="panel-title">System status</div>
+            <div id="systemStatus" class="system-status">Checking…</div>
+            <button class="btn btn-outline" id="reindexBtn">Rebuild vector index</button>
+            <div class="form-message" id="reindexMsg"></div>
+          </div>
+        </div>
+        <div class="safety-box">
+          <strong>Safety note</strong>
+          <p>MediChat is for education and pharmacy workflow support only. It does not diagnose, prescribe, or replace professional judgement. Antibiotic, insulin, opioid and controlled medicines require particular care.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

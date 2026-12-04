@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv*/
+venv/
+env/
+
+# Generated at runtime; rebuilt from data/tablets_and_drugs.json on first run
+data/*.sqlite3
+data/*.sqlite3-journal
+data/chroma/
+
+# Runtime artifacts and secrets
+*.pid
+*.log
+logs/
+public-access.txt
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
