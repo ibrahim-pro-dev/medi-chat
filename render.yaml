@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: medichat
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers ${WEB_CONCURRENCY:-2} --threads ${WEB_THREADS:-4} --timeout ${GUNICORN_TIMEOUT:-120}
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      # Recommended for a public deployment:
+      # - key: MEDICHAT_USER
+      #   sync: false
+      # - key: MEDICHAT_PASS
+      #   sync: false
+      #
+      # To persist bills across deploys, attach a persistent disk (paid plans)
+      # and set:
+      # - key: MEDICHAT_DATA_DIR
+      #   value: /var/data/medichat
+      # Then add:
+      # disk:
+      #   name: medichat-data
+      #   mountPath: /var/data/medichat
+      #   sizeGB: 1

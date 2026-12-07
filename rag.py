@@ -16,7 +16,8 @@ from pathlib import Path
 from db import documents
 
 ROOT = Path(__file__).resolve().parent
-CHROMA_DIR = ROOT / "data" / "chroma"
+_DATA_DIR = Path(os.getenv("MEDICHAT_DATA_DIR", ROOT / "data"))
+CHROMA_DIR = Path(os.getenv("MEDICHAT_CHROMA_DIR", _DATA_DIR / "chroma"))
 DIM = 512
 TOKEN_RE = re.compile(r"[a-z0-9]+")
 STOPWORDS = {

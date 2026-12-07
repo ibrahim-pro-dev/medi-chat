@@ -14,13 +14,12 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / "data"
-DB_PATH = DATA_DIR / "medichat.sqlite3"
+DATA_DIR = Path(os.getenv("MEDICHAT_DATA_DIR", ROOT / "data"))
+DB_PATH = Path(os.getenv("MEDICHAT_DB_PATH", DATA_DIR / "medichat.sqlite3"))
 # Source dataset is bundled with the project so a fresh clone works offline.
 # Override with MEDICHAT_SOURCE_JSON=/path/to/tablets_and_drugs.json if needed.
-SOURCE_JSON = Path(
-    os.getenv("MEDICHAT_SOURCE_JSON", DATA_DIR / "tablets_and_drugs.json")
-)
+_SOURCE_DEFAULT = ROOT / "data" / "tablets_and_drugs.json"
+SOURCE_JSON = Path(os.getenv("MEDICHAT_SOURCE_JSON", _SOURCE_DEFAULT))
 
 
 def connect() -> sqlite3.Connection:

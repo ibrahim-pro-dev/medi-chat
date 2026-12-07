@@ -65,6 +65,11 @@ def favicon():
     return "", 204
 
 
+@app.get("/healthz")
+def healthz():
+    return jsonify({"ok": True})
+
+
 @app.get("/api/status")
 def status():
     models = []
@@ -257,4 +262,6 @@ def server_error(_error):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=False)
+    port = int(os.getenv("PORT", "5000"))
+    debug = os.getenv("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    app.run(host="0.0.0.0", port=port, debug=debug)

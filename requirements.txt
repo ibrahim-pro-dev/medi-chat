@@ -1,2 +1,4 @@
-flask>=3.0
-chromadb>=0.5
+flask>=3.0,<4
+gunicorn>=22.0,<24
+# Optional: persistent vector index. The app falls back to in-memory retrieval if unavailable.
+chromadb>=0.5; python_version < "3.14"
