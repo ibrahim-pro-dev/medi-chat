@@ -113,6 +113,7 @@ The app is a standard Python web service (`gunicorn app:app`) and listens on `$P
 The frontend is a single-page app (`static/index.html`, `static/app.js`, `static/styles.css`) designed to be handed to counter staff with no build step.
 
 - **English / Tanglish** — use the language chip in the chat footer or **Settings → Language**. Tanglish mode makes the assistant answer in Tamil written with Roman letters mixed with simple English, and switches read-aloud/voice input accordingly. The verified source records remain in English.
+- **Voice picker** — **Settings → Voice** offers Auto, Adam and Ava (Ave), plus any other voices installed in the browser. If a named voice isn't available, the app falls back to the closest installed voice and says so.
 - **How Tanglish answers work** — this is a frontend-only feature: the client asks the model to reply in Tanglish and restyles the fixed disclaimer/fallback messages. A live model (e.g. local Ollama) is needed for full Tanglish sentences; without one, the app stays safe and shows database-grounded English facts with a Tanglish disclaimer.
 - **Loading and error states** — search, record loading, bills and chat show skeletons, animated thinking dots and inline errors; toasts confirm actions.
 - **Mobile ready** — navigation becomes a bottom tab bar on phones; tables scroll horizontally; layouts collapse to one column.

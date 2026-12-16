@@ -34,6 +34,57 @@ function setLanguage(value, announce = true) {
   if (announce) toast(`Answer language: ${langName()}`);
 }
 
+function savedVoice() { return localStorage.getItem("medichat.voice") || "auto"; }
+
+function voiceMatches(voice, wanted) {
+  const name = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
+  if (wanted === "adam") return /adam/.test(name);
+  if (wanted === "ava") return /av[ae]/.test(name);
+  return name === wanted.toLowerCase() || (voice.voiceURI || "").toLowerCase() === wanted.toLowerCase();
+}
+
+function pickVoice(voices, code) {
+  const wanted = savedVoice();
+  if (wanted !== "auto") {
+    const chosen = voices.find((v) => voiceMatches(v, wanted));
+    if (chosen) return chosen;
+  }
+  let match = voices.find((v) => v.lang.toLowerCase() === code.toLowerCase());
+  if (!match && !isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
+  if (!match && isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+  return match || null;
+}
+
+function refreshVoiceOptions() {
+  const select = $("ttsVoice");
+  if (!select) return;
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const known = new Set(["auto", "adam", "ava"]);
+  const current = savedVoice();
+  voices.forEach((voice) => {
+    const value = voice.name || voice.voiceURI;
+    if (!value || known.has(value.toLowerCase()) || known.has(value)) return;
+    known.add(value);
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = `${voice.name}${voice.lang ? ` · ${voice.lang}` : ""}`;
+    select.appendChild(option);
+  });
+  if (![...select.options].some((o) => o.value === current)) {
+    const option = document.createElement("option");
+    option.value = current;
+    option.textContent = current;
+    select.appendChild(option);
+  }
+  select.value = current;
+  const available = voices.some((v) => voiceMatches(v, current));
+  $("voicePickHint").textContent = current === "auto"
+    ? "Voice: Auto — the closest installed voice is used."
+    : available
+      ? `Voice: ${select.options[select.selectedIndex].textContent}.`
+      : `“${current}” is not installed in this browser; using the closest available voice.`;
+}
+
 function updateIntro() {
   const el = $("chatIntro");
   if (!el) return;
@@ -265,9 +316,7 @@ function speak(text) {
   utterance.lang = code;
   utterance.rate = Number(localStorage.getItem("medichat.rate") || (isTanglish() ? 0.95 : 1));
   const voices = window.speechSynthesis.getVoices();
-  let match = voices.find((v) => v.lang.toLowerCase() === code.toLowerCase());
-  if (!match && !isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
-  if (!match && isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+  const match = pickVoice(voices, code);
   if (match) utterance.voice = match;
   utterance.onerror = () => toast("Could not play voice output.");
   window.speechSynthesis.speak(utterance);
@@ -549,6 +598,11 @@ async function loadStatus() {
 }
 
 $("ttsLang").addEventListener("change", (e) => setLanguage(e.target.value));
+$("ttsVoice").addEventListener("change", (e) => {
+  localStorage.setItem("medichat.voice", e.target.value);
+  refreshVoiceOptions();
+  toast(`Voice: ${e.target.options[e.target.selectedIndex].textContent}`);
+});
 $("chatLangToggle").addEventListener("click", () => setLanguage(isTanglish() ? "en-US" : "tanglish"));
 $("ttsRate").addEventListener("input", (e) => {
   $("rateValue").textContent = Number(e.target.value).toFixed(1);
@@ -581,6 +635,8 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- Init ---------- */
 setLanguage(lang(), false);
+refreshVoiceOptions();
+if ("speechSynthesis" in window) window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoiceOptions);
 $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 renderCart();
 loadStatus();

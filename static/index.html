@@ -247,7 +247,15 @@
                 <option value="ur-IN">اردو (Urdu)</option>
               </select>
             </label>
+            <label for="ttsVoice">Voice
+              <select id="ttsVoice" aria-label="Speech voice">
+                <option value="auto">Auto (best match)</option>
+                <option value="adam">Adam</option>
+                <option value="ava">Ava (Ave)</option>
+              </select>
+            </label>
             <p class="hint" id="voiceHint">English mode: answers and read-aloud use English.</p>
+            <p class="hint" id="voicePickHint">Voice: Auto.</p>
             <label for="ttsRate">Speaking rate <span id="rateValue">1.0</span>
               <input id="ttsRate" type="range" min="0.5" max="1.6" step="0.1" value="1" aria-label="Speaking rate" />
             </label>
