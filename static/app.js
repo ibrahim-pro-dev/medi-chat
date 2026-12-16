@@ -14,6 +14,7 @@ const EN_MODEL_DISCLAIMER = "This is educational information, not medical advice
 const TANG_DISCLAIMER = "Idhu educational information mattum thaan. Doctor or pharmacist kitta confirm pannunga.";
 const GREETING_RE = /^(hi|hello|hey|namaste|good (morning|evening)|yo)[!. ]*$/i;
 const VIEWS = ["home", "search", "billing", "database", "settings"];
+const reduceMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
 /* ---------- Language ---------- */
 function lang() { return localStorage.getItem("medichat.lang") || "en-US"; }
@@ -143,7 +144,7 @@ function showView(name, focus = true) {
   if (name === "settings") loadStatus();
   if (name === "billing") loadBills();
   history.replaceState(null, "", `#${name}`);
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: reduceMotion() ? "auto" : "smooth" });
   if (focus) requestAnimationFrame(() => $(`view-${name}`)?.focus({ preventScroll: true }));
 }
 
@@ -254,11 +255,14 @@ async function runSearch(source) {
   const q = $(source === "home" ? "homeSearch" : "detailSearch").value.trim();
   if (!q) return;
   $("resultList").innerHTML = skeletonBlock(4);
+  $("resultList").setAttribute("aria-busy", "true");
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
     renderResults(data.results);
   } catch (err) {
     $("resultList").innerHTML = errorState(err.message);
+  } finally {
+    $("resultList").removeAttribute("aria-busy");
   }
 }
 
@@ -579,7 +583,16 @@ function renderDatabase() {
     <tr><td>${r.id}</td><td><strong>${esc(r.name)}</strong></td><td>${esc(r.generic)}</td>
     <td>${esc(r.category)}</td><td>${esc(r.main_use)}</td><td>${esc(r.source)}</td></tr>`).join("");
 }
-$("dbFilter").addEventListener("input", renderDatabase);
+/* Coalesce rapid typing into one paint so filtering stays smooth on phones. */
+let dbRenderFrame = 0;
+function queueDatabaseRender() {
+  if (dbRenderFrame) return;
+  dbRenderFrame = requestAnimationFrame(() => {
+    dbRenderFrame = 0;
+    renderDatabase();
+  });
+}
+$("dbFilter").addEventListener("input", queueDatabaseRender);
 
 /* ---------- Settings / status ---------- */
 async function loadStatus() {
