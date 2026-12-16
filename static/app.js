@@ -11,7 +11,7 @@ const state = {
 
 const EN_DISCLAIMER = "This is educational information from a limited reference database, not medical advice. Confirm details with a pharmacist or doctor.";
 const EN_MODEL_DISCLAIMER = "This is educational information, not medical advice; confirm with a pharmacist or doctor.";
-const TANG_DISCLAIMER = "Idhu educational information mattum than. Doctor or pharmacist kitta confirm pannunga.";
+const TANG_DISCLAIMER = "Idhu educational information mattum thaan. Doctor or pharmacist kitta confirm pannunga.";
 const GREETING_RE = /^(hi|hello|hey|namaste|good (morning|evening)|yo)[!. ]*$/i;
 const VIEWS = ["home", "search", "billing", "database", "settings"];
 
@@ -38,7 +38,7 @@ function updateIntro() {
   const el = $("chatIntro");
   if (!el) return;
   el.textContent = isTanglish()
-    ? "Vanakkam! Naan MediChat. Medicine-a pathi ketkaalam — verified database-la irundhu than badhippen."
+    ? "Vanakkam! Naan MediChat. Medicine-a pathi ketkaalam — verified records-la irundhu than solven."
     : "Hi! Ask me what a medicine is used for, or type a brand name. I answer only from the verified database.";
 }
 
@@ -276,7 +276,7 @@ function speak(text) {
 function detailSpeech(rec) {
   const generic = rec.generic ? `Generic: ${rec.generic}.` : "";
   if (isTanglish()) {
-    return `Verified database-la irundhu: ${rec.name}. ${generic} Payanam: ${rec.main_use || "specify pannala"}. Vayasu: ${rec.age_range || "specify pannala"}. Doctor or pharmacist kitta confirm pannunga.`;
+    return `${rec.name}. ${generic} Payanam: ${rec.main_use || "source-la specify pannala"}. Vayasu: ${rec.age_range || "source-la specify pannala"}. Idhu verified database-la irundhu vandhadhu. Doctor or pharmacist kitta confirm pannunga.`;
   }
   return `${rec.name}. ${generic} Used for: ${rec.main_use || "not specified"}. Age information: ${rec.age_range || "not specified"}. Confirm with a pharmacist or doctor.`;
 }
@@ -293,7 +293,7 @@ $("detailAsk").addEventListener("click", () => {
   $("chatInput").focus();
 });
 $("testVoice").addEventListener("click", () => speak(isTanglish()
-  ? "Vanakkam, naan MediChat. Medicine information-a Tanglish-la solven. Verified dhagangal mattum than use pannunga."
+  ? "Vanakkam, naan MediChat. Medicine information-a Tanglish-la solven. Verified records mattum than use pannunga."
   : "Hello, this is MediChat. Your medicine information will be read aloud from verified records."));
 
 function initRecognition() {
@@ -315,11 +315,11 @@ $("micBtn").addEventListener("click", () => {
   if (!state.recognition) return toast("Voice input is not supported in this browser. Try Chrome or Edge.");
   state.recognition.lang = sttLang();
   state.recognition.start();
-  toast(isTanglish() ? "Listening… Tanglish-la pesunga." : "Listening… speak your question.");
+  toast(isTanglish() ? "Kezkiren… Tanglish-la pesunga." : "Listening… speak your question.");
 });
 $("quickVoice").addEventListener("click", () => {
   speak(isTanglish()
-    ? "Vanakkam. Medicine-a pathi ketkaalam; naan verified database-la irundhu than badhippen."
+    ? "Vanakkam. Medicine-a pathi ketkaalam; verified records-la irundhu than solven."
     : "Welcome to MediChat voice assistance. Ask about a medicine and I will read the verified information aloud.");
   showView("home");
   $("chatInput").focus();
@@ -338,7 +338,7 @@ function bubble(text, type, extras = "") {
 function prepareQuestion(question) {
   const raw = question.trim();
   if (!isTanglish() || GREETING_RE.test(raw)) return raw;
-  const instruction = "Reply in Tanglish (Tamil in Roman letters mixed with simple English). ";
+  const instruction = "Reply in natural, conversational Tanglish: everyday Tamil written in Roman letters with simple English words, the way pharmacy staff speak. ";
   return instruction + raw.slice(0, Math.max(0, 1000 - instruction.length));
 }
 
@@ -346,15 +346,15 @@ function tanglishAnswer(data, question) {
   const answer = String(data.answer || "");
   if (!isTanglish()) return answer;
   if (GREETING_RE.test(question.trim())) {
-    return `Vanakkam! Naan MediChat. Ungala database-la irukka medicine-a pathi ketkaalam. Verified dhagangal-la irundhu than badhippen. ${TANG_DISCLAIMER}`;
+    return `Vanakkam! Naan MediChat. Ungala database-la irukka medicine-a pathi ketkaalam. Verified records-la irundhu than solven. ${TANG_DISCLAIMER}`;
   }
   if (!data.grounded) {
     if (/^I could not find verified information/i.test(answer)) {
-      return `Verified database-la ishta medicine-a pathi thakka information kidaikala. Pharmacist or doctor kitta ketkaalam. ${TANG_DISCLAIMER}`;
+      return `Verified database-la ishta medicine-a pathi information kidaikala. Pharmacist or doctor kitta ketkaalam. ${TANG_DISCLAIMER}`;
     }
     if (answer.startsWith("Here is what the verified database says:")) {
       const body = answer.replace("Here is what the verified database says:", "").replace(EN_DISCLAIMER, "").replace(EN_MODEL_DISCLAIMER, "").trim();
-      return `Verified database-la iruppadhu:\n\n${body}\n\n${TANG_DISCLAIMER}`;
+      return `Verified records-la iruppadhu:\n\n${body}\n\n${TANG_DISCLAIMER}`;
     }
     return `${answer}\n\n${TANG_DISCLAIMER}`;
   }
