@@ -1,4 +1,4 @@
-/* MediChat prototype frontend */
+/* MediChat client — accessible, mobile-ready, with English + Tanglish voice/answers */
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -9,6 +9,40 @@ const state = {
   recognition: null,
 };
 
+const EN_DISCLAIMER = "This is educational information from a limited reference database, not medical advice. Confirm details with a pharmacist or doctor.";
+const EN_MODEL_DISCLAIMER = "This is educational information, not medical advice; confirm with a pharmacist or doctor.";
+const TANG_DISCLAIMER = "Idhu educational information mattum than. Doctor or pharmacist kitta confirm pannunga.";
+const GREETING_RE = /^(hi|hello|hey|namaste|good (morning|evening)|yo)[!. ]*$/i;
+const VIEWS = ["home", "search", "billing", "database", "settings"];
+
+/* ---------- Language ---------- */
+function lang() { return localStorage.getItem("medichat.lang") || "en-US"; }
+function isTanglish() { return lang() === "tanglish"; }
+function ttsLang() { return isTanglish() ? "en-IN" : lang(); }
+function sttLang() { return isTanglish() ? "en-IN" : lang(); }
+function langName() { return isTanglish() ? "Tanglish" : "English"; }
+
+function setLanguage(value, announce = true) {
+  localStorage.setItem("medichat.lang", value);
+  $("ttsLang").value = value;
+  $("chatLangToggle").textContent = langName();
+  $("chatLangToggle").setAttribute("aria-label", `Answer language: ${langName()}. Click to switch.`);
+  $("voiceHint").textContent = isTanglish()
+    ? "Tanglish mode: answers and read-aloud use Tamil in Roman letters mixed with English. Source records stay in English."
+    : "English mode: answers and read-aloud use English.";
+  updateIntro();
+  if (announce) toast(`Answer language: ${langName()}`);
+}
+
+function updateIntro() {
+  const el = $("chatIntro");
+  if (!el) return;
+  el.textContent = isTanglish()
+    ? "Vanakkam! Naan MediChat. Medicine-a pathi ketkaalam — verified database-la irundhu than badhippen."
+    : "Hi! Ask me what a medicine is used for, or type a brand name. I answer only from the verified database.";
+}
+
+/* ---------- Helpers ---------- */
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -33,22 +67,45 @@ function toast(message) {
   toast._timer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
+function skeleton(rows = 4) {
+  return Array.from({ length: rows }, () => '<div class="skeleton-line"></div>').join("");
+}
+function skeletonBlock(rows = 4) { return `<div class="skeleton-block">${skeleton(rows)}</div>`; }
+function tableSkeleton(cols, rows = 4) {
+  return `<tr><td colspan="${cols}">${skeletonBlock(rows)}</td></tr>`;
+}
+function errorState(message) { return `<div class="error-state" role="alert">${esc(message)}</div>`; }
+
 /* ---------- Navigation ---------- */
-function showView(name) {
-  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
-  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+function showView(name, focus = true) {
+  document.querySelectorAll(".view").forEach((v) => {
+    const active = v.id === `view-${name}`;
+    v.classList.toggle("active", active);
+  });
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    const active = b.dataset.view === name;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   if (name === "database") loadDatabase();
   if (name === "settings") loadStatus();
   if (name === "billing") loadBills();
+  history.replaceState(null, "", `#${name}`);
   window.scrollTo({ top: 0, behavior: "smooth" });
+  if (focus) requestAnimationFrame(() => $(`view-${name}`)?.focus({ preventScroll: true }));
 }
 
 document.querySelectorAll(".nav-item, .quick-card[data-view]").forEach((btn) => {
   btn.addEventListener("click", () => showView(btn.dataset.view));
 });
+
 $("homeSearchBtn").addEventListener("click", () => {
   const q = $("homeSearch").value.trim();
-  if (q) showView("search"), ($("detailSearch").value = q), runSearch("detail");
+  if (!q) { toast("Type a medicine name first."); $("homeSearch").focus(); return; }
+  $("detailSearch").value = q;
+  showView("search");
+  runSearch("detail");
 });
 
 /* ---------- Search ---------- */
@@ -59,11 +116,17 @@ function setupSearch(inputId, suggestionsId, onSelect) {
   let active = -1;
   let results = [];
 
-  const close = () => { box.hidden = true; active = -1; };
+  const close = () => {
+    box.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  };
   const choose = (idx) => {
-    if (!results[idx]) return;
-    onSelect(results[idx]);
-    input.value = results[idx].name;
+    const rec = results[idx];
+    if (!rec) return;
+    onSelect(rec);
+    input.value = rec.name;
     close();
   };
 
@@ -71,52 +134,63 @@ function setupSearch(inputId, suggestionsId, onSelect) {
     clearTimeout(timer);
     const q = input.value.trim();
     if (q.length < 2) return close();
+    box.innerHTML = `<div class="skeleton-pad">${skeleton(2)}</div>`;
+    box.hidden = false;
+    input.setAttribute("aria-expanded", "true");
     timer = setTimeout(async () => {
       try {
         const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
         results = data.results;
         if (!results.length) {
-          box.innerHTML = '<div class="suggestion"><small>No matches found.</small></div>';
+          box.innerHTML = '<div class="suggestion suggestion-empty">No matches found.</div>';
         } else {
           box.innerHTML = results.map((r, i) => `
-            <button class="suggestion" data-i="${i}">
+            <button type="button" class="suggestion" role="option" id="${suggestionsId}-opt-${i}" aria-selected="false" data-i="${i}">
               <strong>${esc(r.name)}</strong>
               <small>${esc(r.generic || r.main_use || "")}</small>
             </button>`).join("");
+          box.querySelectorAll(".suggestion").forEach((b) => {
+            b.addEventListener("mousedown", (e) => { e.preventDefault(); choose(Number(b.dataset.i)); });
+          });
         }
-        box.hidden = false;
-        box.querySelectorAll(".suggestion").forEach((b) => {
-          b.addEventListener("mousedown", (e) => { e.preventDefault(); choose(Number(b.dataset.i)); });
-        });
-      } catch (err) { toast(err.message); }
+      } catch (err) {
+        box.innerHTML = `<div class="suggestion suggestion-error" role="alert">${esc(err.message)}</div>`;
+      }
     }, 180);
   });
 
   input.addEventListener("keydown", (e) => {
     if (box.hidden) return;
+    const items = [...box.querySelectorAll('[role="option"]')];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const items = [...box.querySelectorAll(".suggestion")];
       if (!items.length) return;
       active = e.key === "ArrowDown" ? (active + 1) % items.length : (active - 1 + items.length) % items.length;
-      items.forEach((el, i) => el.classList.toggle("selected", i === active));
+      items.forEach((el, i) => {
+        const selected = i === active;
+        el.classList.toggle("selected", selected);
+        el.setAttribute("aria-selected", String(selected));
+      });
       items[active].scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", items[active].id);
     } else if (e.key === "Enter" && active >= 0) {
-      e.preventDefault(); choose(active);
-    } else if (e.key === "Escape") close();
+      e.preventDefault();
+      choose(active);
+    } else if (e.key === "Escape") {
+      close();
+    }
   });
   input.addEventListener("blur", () => setTimeout(close, 160));
-  return { results: () => results };
 }
 
 function renderResults(records) {
   const list = $("resultList");
   if (!records.length) {
-    list.innerHTML = '<div class="empty-state">No medicines matched that search.</div>';
+    list.innerHTML = '<div class="empty-state">No medicines matched that search. Try a generic name or a different spelling.</div>';
     return;
   }
   list.innerHTML = records.map((r) => `
-    <button class="result-item" data-id="${r.id}">
+    <button type="button" class="result-item" data-id="${r.id}" aria-label="View ${esc(r.name)}">
       <span><strong>${esc(r.name)}</strong><small>${esc(r.generic || "")}${r.generic ? " · " : ""}${esc(r.main_use || "")}</small></span>
       <span class="tag">${esc(r.kind)}</span>
     </button>`).join("");
@@ -128,13 +202,24 @@ function renderResults(records) {
 async function runSearch(source) {
   const q = $(source === "home" ? "homeSearch" : "detailSearch").value.trim();
   if (!q) return;
+  $("resultList").innerHTML = skeletonBlock(4);
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
     renderResults(data.results);
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    $("resultList").innerHTML = errorState(err.message);
+  }
+}
+
+function showDetailLoading() {
+  const el = $("detailEmpty");
+  el.hidden = false;
+  el.innerHTML = skeletonBlock(5);
+  $("detailContent").hidden = true;
 }
 
 async function selectMedicine(id) {
+  showDetailLoading();
   try {
     const rec = await api(`/api/medicine/${id}`);
     state.selected = rec;
@@ -150,7 +235,11 @@ async function selectMedicine(id) {
     $("detailBrands").textContent = rec.brands || "Not listed in source";
     $("detailSource").textContent = rec.source || "Local database";
     document.querySelectorAll(".result-item").forEach((b) => b.classList.toggle("selected", Number(b.dataset.id) === id));
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    const el = $("detailEmpty");
+    el.hidden = false;
+    el.innerHTML = errorState(err.message);
+  }
 }
 
 setupSearch("homeSearch", "homeSuggestions", (rec) => {
@@ -169,35 +258,53 @@ $("detailSearch").addEventListener("keydown", (e) => {
 
 /* ---------- Voice / TTS ---------- */
 function speak(text) {
-  if (!("speechSynthesis" in window)) return toast("Text-to-speech is not supported in this browser.");
+  if (!("speechSynthesis" in window)) return toast("Voice playback is not supported in this browser.");
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(String(text).replace(/[*\n]+/g, " "));
-  const lang = localStorage.getItem("medichat.lang") || "en-US";
-  utterance.lang = lang;
-  utterance.rate = Number(localStorage.getItem("medichat.rate") || 1);
+  const code = ttsLang();
+  utterance.lang = code;
+  utterance.rate = Number(localStorage.getItem("medichat.rate") || (isTanglish() ? 0.95 : 1));
   const voices = window.speechSynthesis.getVoices();
-  const match = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.startsWith(lang.slice(0, 2)));
+  let match = voices.find((v) => v.lang.toLowerCase() === code.toLowerCase());
+  if (!match && !isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
+  if (!match && isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
   if (match) utterance.voice = match;
   utterance.onerror = () => toast("Could not play voice output.");
   window.speechSynthesis.speak(utterance);
 }
 
+function detailSpeech(rec) {
+  const generic = rec.generic ? `Generic: ${rec.generic}.` : "";
+  if (isTanglish()) {
+    return `Verified database-la irundhu: ${rec.name}. ${generic} Payanam: ${rec.main_use || "specify pannala"}. Vayasu: ${rec.age_range || "specify pannala"}. Doctor or pharmacist kitta confirm pannunga.`;
+  }
+  return `${rec.name}. ${generic} Used for: ${rec.main_use || "not specified"}. Age information: ${rec.age_range || "not specified"}. Confirm with a pharmacist or doctor.`;
+}
+
 $("detailSpeak").addEventListener("click", () => {
-  if (!state.selected) return;
-  speak(`${state.selected.name}. ${state.selected.generic ? `Generic: ${state.selected.generic}.` : ""} Used for: ${state.selected.main_use}. Age information: ${state.selected.age_range || "not specified"}.`);
+  if (state.selected) speak(detailSpeech(state.selected));
 });
-$("testVoice").addEventListener("click", () => speak("Hello, this is MediChat voice assistance. Your medicine information will be read aloud."));
+$("detailAsk").addEventListener("click", () => {
+  if (!state.selected) return;
+  $("chatInput").value = isTanglish()
+    ? `${state.selected.name} enna payanam?`
+    : `What is ${state.selected.name} used for?`;
+  showView("home");
+  $("chatInput").focus();
+});
+$("testVoice").addEventListener("click", () => speak(isTanglish()
+  ? "Vanakkam, naan MediChat. Medicine information-a Tanglish-la solven. Verified dhagangal mattum than use pannunga."
+  : "Hello, this is MediChat. Your medicine information will be read aloud from verified records."));
 
 function initRecognition() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) return null;
   const rec = new Recognition();
-  rec.lang = localStorage.getItem("medichat.lang") || "en-US";
+  rec.lang = sttLang();
   rec.interimResults = false;
   rec.maxAlternatives = 1;
   rec.onresult = (event) => {
-    const text = event.results[0][0].transcript;
-    $("chatInput").value = text;
+    $("chatInput").value = event.results[0][0].transcript;
     $("chatForm").requestSubmit();
   };
   rec.onerror = (event) => toast(`Voice input error: ${event.error}`);
@@ -206,12 +313,14 @@ function initRecognition() {
 $("micBtn").addEventListener("click", () => {
   state.recognition = state.recognition || initRecognition();
   if (!state.recognition) return toast("Voice input is not supported in this browser. Try Chrome or Edge.");
-  state.recognition.lang = localStorage.getItem("medichat.lang") || "en-US";
+  state.recognition.lang = sttLang();
   state.recognition.start();
-  toast("Listening… speak your question.");
+  toast(isTanglish() ? "Listening… Tanglish-la pesunga." : "Listening… speak your question.");
 });
 $("quickVoice").addEventListener("click", () => {
-  speak("Welcome to MediChat voice assistance. Ask about a medicine and I will read the verified information aloud.");
+  speak(isTanglish()
+    ? "Vanakkam. Medicine-a pathi ketkaalam; naan verified database-la irundhu than badhippen."
+    : "Welcome to MediChat voice assistance. Ask about a medicine and I will read the verified information aloud.");
   showView("home");
   $("chatInput").focus();
 });
@@ -226,6 +335,33 @@ function bubble(text, type, extras = "") {
   return el;
 }
 
+function prepareQuestion(question) {
+  const raw = question.trim();
+  if (!isTanglish() || GREETING_RE.test(raw)) return raw;
+  const instruction = "Reply in Tanglish (Tamil in Roman letters mixed with simple English). ";
+  return instruction + raw.slice(0, Math.max(0, 1000 - instruction.length));
+}
+
+function tanglishAnswer(data, question) {
+  const answer = String(data.answer || "");
+  if (!isTanglish()) return answer;
+  if (GREETING_RE.test(question.trim())) {
+    return `Vanakkam! Naan MediChat. Ungala database-la irukka medicine-a pathi ketkaalam. Verified dhagangal-la irundhu than badhippen. ${TANG_DISCLAIMER}`;
+  }
+  if (!data.grounded) {
+    if (/^I could not find verified information/i.test(answer)) {
+      return `Verified database-la ishta medicine-a pathi thakka information kidaikala. Pharmacist or doctor kitta ketkaalam. ${TANG_DISCLAIMER}`;
+    }
+    if (answer.startsWith("Here is what the verified database says:")) {
+      const body = answer.replace("Here is what the verified database says:", "").replace(EN_DISCLAIMER, "").replace(EN_MODEL_DISCLAIMER, "").trim();
+      return `Verified database-la iruppadhu:\n\n${body}\n\n${TANG_DISCLAIMER}`;
+    }
+    return `${answer}\n\n${TANG_DISCLAIMER}`;
+  }
+  const cleaned = answer.replace(EN_DISCLAIMER, "").replace(EN_MODEL_DISCLAIMER, "").trim();
+  return `${cleaned}\n\n${TANG_DISCLAIMER}`;
+}
+
 $("chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("chatInput");
@@ -233,20 +369,26 @@ $("chatForm").addEventListener("submit", async (e) => {
   if (!question) return;
   input.value = "";
   bubble(question, "user");
-  const waiting = bubble("Thinking…", "bot");
+  const waiting = bubble("", "bot", '<span class="typing" aria-label="Thinking"><i></i><i></i><i></i></span>');
   $("sendBtn").disabled = true;
+  $("sendBtn").textContent = "Sending…";
   try {
-    const data = await api("/api/chat", { method: "POST", body: JSON.stringify({ question }) });
+    const data = await api("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ question: prepareQuestion(question) }),
+    });
+    const answer = tanglishAnswer(data, question);
     const sources = (data.sources || []).map((s) => `<span class="source-chip">${esc(s)}</span>`).join("");
-    const extras = `${sources ? `<div class="sources">${sources}</div>` : ""}
-      <div class="bubble-actions"><button type="button" class="speak-answer">◖)) Read aloud</button></div>`;
-    waiting.innerHTML = esc(data.answer) + extras;
-    waiting.querySelector(".speak-answer").addEventListener("click", () => speak(data.answer));
-    if ($("readAloud").checked) speak(data.answer);
+    const extras = `${sources ? `<div class="sources" aria-label="Sources">${sources}</div>` : ""}
+      <div class="bubble-actions"><button type="button" class="speak-answer" aria-label="Read answer aloud">◖)) Read aloud</button></div>`;
+    waiting.innerHTML = esc(answer) + extras;
+    waiting.querySelector(".speak-answer").addEventListener("click", () => speak(answer));
+    if ($("readAloud").checked) speak(answer);
   } catch (err) {
-    waiting.textContent = `Sorry: ${err.message}`;
+    waiting.textContent = isTanglish() ? `Error: ${err.message}` : `Sorry: ${err.message}`;
   } finally {
     $("sendBtn").disabled = false;
+    $("sendBtn").textContent = "Send";
   }
 });
 
@@ -254,15 +396,15 @@ $("chatForm").addEventListener("submit", async (e) => {
 function renderCart() {
   const body = $("cartBody");
   if (!state.cart.length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty-state">No items yet — add one from Search Medicine.</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty-state">No items yet — add a medicine from Search Medicine to begin.</td></tr>';
   } else {
     body.innerHTML = state.cart.map((item, i) => `
       <tr>
         <td>${esc(item.name)}</td>
-        <td><input type="number" min="1" max="9999" value="${item.quantity}" data-i="${i}" data-field="quantity"></td>
-        <td><input type="number" min="0" step="0.01" value="${item.unit_price}" data-i="${i}" data-field="unit_price"></td>
+        <td><input type="number" min="1" max="9999" value="${item.quantity}" data-i="${i}" data-field="quantity" aria-label="Quantity for ${esc(item.name)}"></td>
+        <td><input type="number" min="0" step="0.01" value="${item.unit_price}" data-i="${i}" data-field="unit_price" aria-label="Unit price for ${esc(item.name)}"></td>
         <td>${(item.quantity * item.unit_price).toFixed(2)}</td>
-        <td><button class="remove-item" data-i="${i}">✕</button></td>
+        <td><button type="button" class="remove-item" data-i="${i}" aria-label="Remove ${esc(item.name)}">✕</button></td>
       </tr>`).join("");
     body.querySelectorAll("input").forEach((inp) => {
       inp.addEventListener("change", () => {
@@ -279,7 +421,10 @@ function renderCart() {
   const total = state.cart.reduce((sum, i) => sum + i.quantity * i.unit_price, 0);
   $("cartItems").textContent = state.cart.reduce((sum, i) => sum + i.quantity, 0);
   $("cartTotal").textContent = total.toFixed(2);
-  $("generateBill").disabled = !$("workerConfirm").checked || !state.cart.length || !$("workerName").value.trim();
+  const ready = $("workerConfirm").checked && state.cart.length > 0 && $("workerName").value.trim().length > 0;
+  $("generateBill").disabled = !ready;
+  $("generateBill").setAttribute("aria-disabled", String(!ready));
+  $("generateBill").title = ready ? "Create the confirmed bill" : "Add an item, enter a worker name and confirm to continue";
 }
 
 $("detailAdd").addEventListener("click", () => {
@@ -288,14 +433,9 @@ $("detailAdd").addEventListener("click", () => {
     toast("This medicine is already in the bill.");
     return showView("billing");
   }
-  state.cart.push({
-    medicine_id: state.selected.id,
-    name: state.selected.name,
-    quantity: 1,
-    unit_price: 0,
-  });
+  state.cart.push({ medicine_id: state.selected.id, name: state.selected.name, quantity: 1, unit_price: 0 });
   renderCart();
-  toast(`${state.selected.name} added to bill. Enter the unit price.`);
+  toast(`${state.selected.name} added to the bill. Enter the unit price.`);
   showView("billing");
 });
 $("clearCart").addEventListener("click", () => { state.cart = []; renderCart(); });
@@ -303,15 +443,16 @@ $("workerName").addEventListener("input", renderCart);
 $("workerConfirm").addEventListener("change", renderCart);
 
 function renderInvoice(bill) {
-  $("invoice").classList.remove("empty-state");
-  $("invoice").innerHTML = `
-    <div class="invoice-head"><strong>MediChat Pharmacy</strong><div>HealthFirst · Verified billing</div></div>
+  const invoice = $("invoice");
+  invoice.classList.remove("empty-state");
+  invoice.innerHTML = `
+    <div class="invoice-head"><strong>MediChat Pharmacy</strong><div>Verified billing · MediChat</div></div>
     <div class="invoice-row"><span>Bill #${bill.id}</span><span>${esc(bill.created_at)}</span></div>
     <div class="invoice-row"><span>Worker</span><span>${esc(bill.worker_name)}</span></div>
     <hr style="border:0;border-top:1px solid var(--line)">
-    ${bill.items.map((i) => `<div class="invoice-row"><span>${esc(i.name)} × ${i.quantity}</span><span>${i.line_total.toFixed(2)}</span></div>`).join("")}
-    <div class="invoice-row invoice-total"><span>Total</span><span>${bill.total.toFixed(2)}</span></div>
-    <div style="margin-top:12px;font-size:11px;color:var(--muted)">Worker-confirmed bill · Medicines verified against local database. Not a prescription.</div>`;
+    ${bill.items.map((i) => `<div class="invoice-row"><span>${esc(i.name)} × ${i.quantity}</span><span>${Number(i.line_total).toFixed(2)}</span></div>`).join("")}
+    <div class="invoice-row invoice-total"><span>Total</span><span>${Number(bill.total).toFixed(2)}</span></div>
+    <div style="margin-top:12px;font-size:11px;color:var(--muted)">Worker-confirmed bill · Medicines verified against local records. Not a prescription.</div>`;
   $("printBill").hidden = false;
 }
 
@@ -341,36 +482,50 @@ $("generateBill").addEventListener("click", async () => {
 });
 
 $("printBill").addEventListener("click", () => window.print());
+
 async function loadBills() {
+  $("billHistory").innerHTML = skeletonBlock(2);
   try {
     const data = await api("/api/bills");
     $("billHistory").innerHTML = data.bills.length
-      ? data.bills.map((b) => `<button data-id="${b.id}"><span>Bill #${b.id} · ${esc(b.worker_name)}</span><strong>${b.total.toFixed(2)}</strong></button>`).join("")
-      : "No bills yet.";
+      ? data.bills.map((b) => `<button type="button" data-id="${b.id}" aria-label="Open bill ${b.id}"><span>Bill #${b.id} · ${esc(b.worker_name)}</span><strong>${Number(b.total).toFixed(2)}</strong></button>`).join("")
+      : '<div class="empty-state">No bills yet.</div>';
     $("billHistory").querySelectorAll("button").forEach((b) => {
       b.addEventListener("click", async () => {
-        const bill = await api(`/api/bill/${b.dataset.id}`);
-        renderInvoice(bill);
+        try {
+          const bill = await api(`/api/bill/${b.dataset.id}`);
+          renderInvoice(bill);
+        } catch (err) { toast(err.message); }
       });
     });
-  } catch (err) { /* keep UI usable offline */ }
+  } catch (err) {
+    $("billHistory").innerHTML = errorState(err.message);
+  }
 }
 
 /* ---------- Database ---------- */
 async function loadDatabase() {
   if (state.medicines.length) return renderDatabase();
+  $("dbBody").innerHTML = tableSkeleton(6, 5);
   try {
     const data = await api("/api/medicines");
     state.medicines = data.results;
     $("dbCount").textContent = `${data.count} verified records from the local database.`;
     renderDatabase();
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    $("dbBody").innerHTML = errorState(err.message);
+  }
 }
+
 function renderDatabase() {
   const filter = $("dbFilter").value.trim().toLowerCase();
   const rows = state.medicines.filter((r) =>
     !filter || [r.name, r.generic, r.category, r.main_use].some((v) => String(v || "").toLowerCase().includes(filter))
   );
+  if (!rows.length) {
+    $("dbBody").innerHTML = '<tr><td colspan="6" class="empty-state">No records match this filter.</td></tr>';
+    return;
+  }
   $("dbBody").innerHTML = rows.map((r) => `
     <tr><td>${r.id}</td><td><strong>${esc(r.name)}</strong></td><td>${esc(r.generic)}</td>
     <td>${esc(r.category)}</td><td>${esc(r.main_use)}</td><td>${esc(r.source)}</td></tr>`).join("");
@@ -381,25 +536,27 @@ $("dbFilter").addEventListener("input", renderDatabase);
 async function loadStatus() {
   try {
     const data = await api("/api/status");
-    const online = data.ollama.online;
+    const online = Boolean(data.ollama && data.ollama.online);
     $("statusPill").classList.toggle("offline", !online);
-    $("statusText").textContent = online ? "Local AI online" : "Offline fallback";
+    $("statusText").textContent = online ? "AI assistant online" : "Database mode";
     $("systemStatus").textContent =
-      `Database: ${data.database}\nMedicines: ${data.medicines}\nVector search: ${data.rag.backend} (${data.rag.documents} docs)\nOllama: ${online ? "connected" : "unavailable"}\nModel: ${data.ollama.model}\nAvailable models: ${data.ollama.models.join(", ") || "none"}`;
+      `Database: ${data.database}\nRecords: ${data.medicines}\nVector search: ${data.rag.backend} (${data.rag.documents} docs)\nAI: ${online ? "connected" : "unavailable — answers come from verified records"}\nModel: ${data.ollama.model}\nAvailable models: ${(data.ollama.models || []).join(", ") || "none"}`;
   } catch (err) {
     $("statusPill").classList.add("offline");
-    $("statusText").textContent = "Server offline";
+    $("statusText").textContent = "Server unavailable";
     $("systemStatus").textContent = err.message;
   }
 }
-$("ttsLang").addEventListener("change", (e) => localStorage.setItem("medichat.lang", e.target.value));
+
+$("ttsLang").addEventListener("change", (e) => setLanguage(e.target.value));
+$("chatLangToggle").addEventListener("click", () => setLanguage(isTanglish() ? "en-US" : "tanglish"));
 $("ttsRate").addEventListener("input", (e) => {
   $("rateValue").textContent = Number(e.target.value).toFixed(1);
   localStorage.setItem("medichat.rate", e.target.value);
 });
-$("ttsLang").value = localStorage.getItem("medichat.lang") || "en-US";
 $("ttsRate").value = localStorage.getItem("medichat.rate") || 1;
 $("rateValue").textContent = Number($("ttsRate").value).toFixed(1);
+
 $("reindexBtn").addEventListener("click", async () => {
   $("reindexMsg").textContent = "Rebuilding…";
   try {
@@ -408,6 +565,24 @@ $("reindexBtn").addEventListener("click", async () => {
   } catch (err) { $("reindexMsg").textContent = err.message; }
 });
 
+/* ---------- Keyboard ---------- */
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+  if (!typing && (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"))) {
+    e.preventDefault();
+    if (!$("view-home").classList.contains("active")) showView("home", false);
+    $("homeSearch").focus();
+  }
+  if (e.altKey && /^[1-5]$/.test(e.key)) {
+    e.preventDefault();
+    showView(VIEWS[Number(e.key) - 1]);
+  }
+});
+
+/* ---------- Init ---------- */
+setLanguage(lang(), false);
 $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 renderCart();
 loadStatus();
+const initial = location.hash.replace("#", "");
+if (VIEWS.includes(initial) && initial !== "home") showView(initial, false);
