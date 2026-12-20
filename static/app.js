@@ -261,7 +261,7 @@ $("detailSearch").addEventListener("keydown", (e) => {
 });
 
 /* ---------- Voice / TTS ---------- */
-const GEMINI_TTS_MODEL = "Gemini 3.8 Flash-Lite TTS";
+const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 
 function speak(text) {
   const clean = String(text).replace(/[*\n]+/g, " ").trim();
@@ -606,25 +606,25 @@ function buildAnnouncementScript(items, pred) {
   return lines;
 }
 
-/* ---------- Gemini TTS + browser fallback ---------- */
+/* ---------- Gemini 3.8 Flash-Lite TTS ---------- */
 function getGeminiKey() { return localStorage.getItem("medichat.geminiKey") || ""; }
 function setGeminiKey(v) { localStorage.setItem("medichat.geminiKey", v.trim()); }
+
+const GEMINI_TTS_STYLE = "Speak in a friendly, natural, conversational Tanglish tone, like a helpful pharmacist talking to a customer. Moderate pace, clear pronunciation, no robotic delivery.";
 
 async function geminiSpeak(text) {
   const key = getGeminiKey();
   if (!key) throw new Error("Gemini API key set pannunga (Settings la).");
   const model = GEMINI_TTS_MODEL;
-  const prompt = `Speak in a friendly, natural, conversational Tanglish tone, like a helpful pharmacist talking to a customer. Moderate pace, clear pronunciation, no robotic delivery.\n\nText to speak:\n${text}`;
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
+      contents: [{ role: "user", parts: [{ text, speech_metadata: { style: GEMINI_TTS_STYLE } }] }],
       generationConfig: {
         responseModalities: ["AUDIO"],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
-      },
-      model
+      }
     })
   });
   const data = await res.json().catch(() => ({}));
