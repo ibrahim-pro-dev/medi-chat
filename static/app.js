@@ -35,57 +35,6 @@ function setLanguage(value, announce = true) {
   if (announce) toast(`Answer language: ${langName()}`);
 }
 
-function savedVoice() { return localStorage.getItem("medichat.voice") || "auto"; }
-
-function voiceMatches(voice, wanted) {
-  const name = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
-  if (wanted === "adam") return /adam/.test(name);
-  if (wanted === "ava") return /av[ae]/.test(name);
-  return name === wanted.toLowerCase() || (voice.voiceURI || "").toLowerCase() === wanted.toLowerCase();
-}
-
-function pickVoice(voices, code) {
-  const wanted = savedVoice();
-  if (wanted !== "auto") {
-    const chosen = voices.find((v) => voiceMatches(v, wanted));
-    if (chosen) return chosen;
-  }
-  let match = voices.find((v) => v.lang.toLowerCase() === code.toLowerCase());
-  if (!match && !isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
-  if (!match && isTanglish()) match = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
-  return match || null;
-}
-
-function refreshVoiceOptions() {
-  const select = $("ttsVoice");
-  if (!select) return;
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  const known = new Set(["auto", "adam", "ava"]);
-  const current = savedVoice();
-  voices.forEach((voice) => {
-    const value = voice.name || voice.voiceURI;
-    if (!value || known.has(value.toLowerCase()) || known.has(value)) return;
-    known.add(value);
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = `${voice.name}${voice.lang ? ` · ${voice.lang}` : ""}`;
-    select.appendChild(option);
-  });
-  if (![...select.options].some((o) => o.value === current)) {
-    const option = document.createElement("option");
-    option.value = current;
-    option.textContent = current;
-    select.appendChild(option);
-  }
-  select.value = current;
-  const available = voices.some((v) => voiceMatches(v, current));
-  $("voicePickHint").textContent = current === "auto"
-    ? "Voice: Auto — the closest installed voice is used."
-    : available
-      ? `Voice: ${select.options[select.selectedIndex].textContent}.`
-      : `“${current}” is not installed in this browser; using the closest available voice.`;
-}
-
 function updateIntro() {
   const el = $("chatIntro");
   if (!el) return;
@@ -312,26 +261,11 @@ $("detailSearch").addEventListener("keydown", (e) => {
 });
 
 /* ---------- Voice / TTS ---------- */
+const GEMINI_TTS_MODEL = "Gemini 3.8 Flash-Lite TTS";
+
 function speak(text) {
   const clean = String(text).replace(/[*\n]+/g, " ").trim();
-  if (getGeminiKey()) {
-    geminiSpeak(clean).catch(() => browserSpeakNow(clean));
-    return;
-  }
-  browserSpeakNow(clean);
-}
-function browserSpeakNow(text) {
-  if (!("speechSynthesis" in window)) return toast("Voice playback is not supported in this browser.");
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(String(text).replace(/[*\n]+/g, " "));
-  const code = ttsLang();
-  utterance.lang = code;
-  utterance.rate = Number(localStorage.getItem("medichat.rate") || (isTanglish() ? 0.95 : 1));
-  const voices = window.speechSynthesis.getVoices();
-  const match = pickVoice(voices, code);
-  if (match) utterance.voice = match;
-  utterance.onerror = () => toast("Could not play voice output.");
-  window.speechSynthesis.speak(utterance);
+  geminiSpeak(clean).catch((err) => toast(err.message || "Gemini TTS failed."));
 }
 
 function detailSpeech(rec) {
@@ -678,8 +612,8 @@ function setGeminiKey(v) { localStorage.setItem("medichat.geminiKey", v.trim());
 
 async function geminiSpeak(text) {
   const key = getGeminiKey();
-  if (!key) throw new Error("No Gemini API key");
-  const model = localStorage.getItem("medichat.geminiTtsModel") || "Gemini 3.8 Flash-Lite TTS";
+  if (!key) throw new Error("Gemini API key set pannunga (Settings la).");
+  const model = GEMINI_TTS_MODEL;
   const prompt = `Speak in a friendly, natural, conversational Tanglish tone, like a helpful pharmacist talking to a customer. Moderate pace, clear pronunciation, no robotic delivery.\n\nText to speak:\n${text}`;
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
     method: "POST",
@@ -738,39 +672,13 @@ function playAudio(src) {
   });
 }
 
-function browserSpeak(text) {
-  return new Promise((resolve, reject) => {
-    if (!("speechSynthesis" in window)) return reject(new Error("Speech not supported"));
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(text).replace(/[*#]/g, " "));
-    u.lang = "en-IN";
-    u.rate = Number(localStorage.getItem("medichat.rate") || 0.95);
-    const voices = window.speechSynthesis.getVoices();
-    const match = pickVoice(voices, "en-IN") || voices.find((v) => /en/i.test(v.lang));
-    if (match) u.voice = match;
-    u.onend = resolve;
-    u.onerror = (e) => reject(new Error(e.error || "speech error"));
-    window.speechSynthesis.speak(u);
-  });
-}
-
 async function speakLine(text) {
   if (state.announcement.muted) return;
-  try {
-    if (getGeminiKey()) await geminiSpeak(text);
-    else await browserSpeak(text);
-  } catch (err) {
-    // fallback to browser if Gemini fails
-    if (getGeminiKey()) {
-      try { await browserSpeak(text); return; } catch (_) {}
-    }
-    console.warn("TTS error", err);
-  }
+  await geminiSpeak(text);
 }
 
 function stopAudioOnly() {
   if (state.announcement.audio) { state.announcement.audio.pause(); state.announcement.audio.src = ""; state.announcement.audio = null; }
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 function stopAnnouncement() {
   state.announcement.playing = false;
@@ -892,23 +800,10 @@ async function loadStatus() {
 }
 
 $("ttsLang").addEventListener("change", (e) => setLanguage(e.target.value));
-$("ttsVoice").addEventListener("change", (e) => {
-  localStorage.setItem("medichat.voice", e.target.value);
-  refreshVoiceOptions();
-  toast(`Voice: ${e.target.options[e.target.selectedIndex].textContent}`);
-});
 $("chatLangToggle").addEventListener("click", () => setLanguage(isTanglish() ? "en-US" : "tanglish"));
-$("ttsRate").addEventListener("input", (e) => {
-  $("rateValue").textContent = Number(e.target.value).toFixed(1);
-  localStorage.setItem("medichat.rate", e.target.value);
-});
-$("ttsRate").value = localStorage.getItem("medichat.rate") || 1;
-$("rateValue").textContent = Number($("ttsRate").value).toFixed(1);
 $("geminiTtsKey").value = localStorage.getItem("medichat.geminiKey") || "";
-$("geminiTtsModel").value = localStorage.getItem("medichat.geminiTtsModel") || "Gemini 3.8 Flash-Lite TTS";
 $("saveGeminiKey").addEventListener("click", () => {
   localStorage.setItem("medichat.geminiKey", $("geminiTtsKey").value.trim());
-  localStorage.setItem("medichat.geminiTtsModel", $("geminiTtsModel").value.trim() || "Gemini 3.8 Flash-Lite TTS");
   toast("TTS settings saved.");
 });
 
@@ -936,8 +831,6 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- Init ---------- */
 setLanguage(lang(), false);
-refreshVoiceOptions();
-if ("speechSynthesis" in window) window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoiceOptions);
 $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 renderQueue();
 loadStatus();

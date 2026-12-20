@@ -242,13 +242,10 @@
         <div class="settings-grid">
           <div class="panel">
             <div class="panel-title">Voice &amp; announcements</div>
-            <label for="geminiTtsKey">Gemini API key (for realistic TTS)
+            <label for="geminiTtsKey">Gemini API key
               <input id="geminiTtsKey" type="password" autocomplete="off" placeholder="Paste Gemini API key" aria-label="Gemini API key" />
             </label>
-            <label for="geminiTtsModel">Gemini TTS model
-              <input id="geminiTtsModel" type="text" value="Gemini 3.8 Flash-Lite TTS" aria-label="Gemini TTS model" />
-            </label>
-            <p class="hint">Bill announcements use Gemini TTS when a key is set. Without a key, MediChat uses your browser voice (still works). Enter a Gemini API key to use Gemini TTS. Model name is configurable.</p>
+            <p class="hint">All spoken output uses <strong>Gemini 3.8 Flash-Lite TTS</strong> only (no browser voice fallback). Save your Gemini API key to enable voice.</p>
             <label for="ttsLang">Answer language
               <select id="ttsLang" aria-label="Answer and voice language">
                 <option value="en-US">English (US)</option>
@@ -262,21 +259,10 @@
                 <option value="ur-IN">اردو (Urdu)</option>
               </select>
             </label>
-            <label for="ttsVoice">Browser fallback voice
-              <select id="ttsVoice" aria-label="Speech voice">
-                <option value="auto">Auto (best match)</option>
-                <option value="adam">Adam</option>
-                <option value="ava">Ava (Ave)</option>
-              </select>
-            </label>
             <p class="hint" id="voiceHint">English mode: answers and read-aloud use English.</p>
-            <p class="hint" id="voicePickHint">Voice: Auto.</p>
-            <label for="ttsRate">Speaking rate <span id="rateValue">1.0</span>
-              <input id="ttsRate" type="range" min="0.5" max="1.6" step="0.1" value="1" aria-label="Speaking rate" />
-            </label>
             <div class="settings-row">
               <button type="button" class="btn btn-outline" id="testVoice" aria-label="Test voice output">Test voice</button>
-              <button type="button" class="btn btn-outline" id="saveGeminiKey" aria-label="Save Gemini settings">Save TTS settings</button>
+              <button type="button" class="btn btn-outline" id="saveGeminiKey" aria-label="Save Gemini settings">Save key</button>
             </div>
             <div class="shortcuts">
               <strong>Keyboard</strong>
