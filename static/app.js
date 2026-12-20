@@ -313,6 +313,14 @@ $("detailSearch").addEventListener("keydown", (e) => {
 
 /* ---------- Voice / TTS ---------- */
 function speak(text) {
+  const clean = String(text).replace(/[*\n]+/g, " ").trim();
+  if (getGeminiKey()) {
+    geminiSpeak(clean).catch(() => browserSpeakNow(clean));
+    return;
+  }
+  browserSpeakNow(clean);
+}
+function browserSpeakNow(text) {
   if (!("speechSynthesis" in window)) return toast("Voice playback is not supported in this browser.");
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(String(text).replace(/[*\n]+/g, " "));
@@ -445,112 +453,385 @@ $("chatForm").addEventListener("submit", async (e) => {
   }
 });
 
-/* ---------- Billing ---------- */
-function renderCart() {
-  const body = $("cartBody");
-  if (!state.cart.length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty-state">No items yet — add a medicine from Search Medicine to begin.</td></tr>';
-  } else {
-    body.innerHTML = state.cart.map((item, i) => `
-      <tr>
-        <td>${esc(item.name)}</td>
-        <td><input type="number" min="1" max="9999" value="${item.quantity}" data-i="${i}" data-field="quantity" aria-label="Quantity for ${esc(item.name)}"></td>
-        <td><input type="number" min="0" step="0.01" value="${item.unit_price}" data-i="${i}" data-field="unit_price" aria-label="Unit price for ${esc(item.name)}"></td>
-        <td>${(item.quantity * item.unit_price).toFixed(2)}</td>
-        <td><button type="button" class="remove-item" data-i="${i}" aria-label="Remove ${esc(item.name)}">✕</button></td>
-      </tr>`).join("");
-    body.querySelectorAll("input").forEach((inp) => {
-      inp.addEventListener("change", () => {
-        const item = state.cart[Number(inp.dataset.i)];
-        const value = Number(inp.value);
-        item[inp.dataset.field] = inp.dataset.field === "quantity" ? Math.max(1, Math.floor(value) || 1) : Math.max(0, value || 0);
-        renderCart();
-      });
-    });
-    body.querySelectorAll(".remove-item").forEach((b) => {
-      b.addEventListener("click", () => { state.cart.splice(Number(b.dataset.i), 1); renderCart(); });
-    });
+/* ---------- Billing / Counter queue ---------- */
+state.queue = [];
+state.announcement = { lines: [], idx: -1, playing: false, muted: false, timer: null, audio: null, lastScript: "" };
+
+function queueCountLabel() {
+  const n = state.queue.reduce((a, i) => a + (i.quantity || 1), 0);
+  return `${n} item${n === 1 ? "" : "s"}`;
+}
+
+function ageFlag(ageRange) {
+  const a = String(ageRange || "").trim();
+  if (!a || /^not specified/i.test(a)) return { flag: false, text: "Age restriction: not specified in source" };
+  const nums = a.match(/\d+/g)?.map(Number) || [];
+  const min = nums.length ? Math.min(...nums) : null;
+  if (min !== null && min < 12) return { flag: true, text: `Age restriction: ${a} ⚠️` };
+  return { flag: false, text: `Age info: ${a}` };
+}
+
+function queueLine(item) {
+  const purpose = String(item.main_use || "purpose source-la clear-aa illa").replace(/\s+/g, " ").trim();
+  const name = item.name;
+  let line = `${name}, idhu ${purpose.toLowerCase()} ku podradhu.`;
+  const age = ageFlag(item.age_range);
+  if (age.flag) line += ` Gavanam: idhu ${item.age_range} age group-kku mattum; doctor advice illaama kudukkaadheenga.`;
+  return line;
+}
+
+function renderQueue() {
+  const list = $("queueList");
+  $("queueCount").textContent = queueCountLabel();
+  if (!state.queue.length) {
+    list.innerHTML = '<div class="empty-state">No medicines yet. Search and add a medicine to the queue. 💊</div>';
+    return;
   }
-  const total = state.cart.reduce((sum, i) => sum + i.quantity * i.unit_price, 0);
-  $("cartItems").textContent = state.cart.reduce((sum, i) => sum + i.quantity, 0);
-  $("cartTotal").textContent = total.toFixed(2);
-  const ready = $("workerConfirm").checked && state.cart.length > 0 && $("workerName").value.trim().length > 0;
-  $("generateBill").disabled = !ready;
-  $("generateBill").setAttribute("aria-disabled", String(!ready));
-  $("generateBill").title = ready ? "Create the confirmed bill" : "Add an item, enter a worker name and confirm to continue";
+  list.innerHTML = state.queue.map((item, i) => {
+    const age = ageFlag(item.age_range);
+    const active = state.announcement.idx === i ? " speaking" : "";
+    return `
+    <div class="queue-item${active}" data-i="${i}" draggable="true" aria-label="${esc(item.name)} in queue">
+      <button type="button" class="drag-handle" data-action="drag" aria-label="Drag to reorder ${esc(item.name)}" title="Drag to reorder">⋮⋮</button>
+      <div class="queue-main">
+        <div class="queue-top">
+          <strong>${esc(item.name)}</strong>
+          <span class="queue-purpose">${esc(item.main_use || "Purpose not specified")}</span>
+        </div>
+        <div class="queue-meta ${age.flag ? "age-warn" : ""}">${esc(age.text)}</div>
+      </div>
+      <div class="queue-controls">
+        <label class="qty-label">Qty
+          <input type="number" min="1" max="99" value="${item.quantity}" data-action="qty" data-i="${i}" aria-label="Quantity for ${esc(item.name)}">
+        </label>
+        <div class="queue-move">
+          <button type="button" class="icon-btn small" data-action="up" data-i="${i}" aria-label="Move ${esc(item.name)} up">↑</button>
+          <button type="button" class="icon-btn small" data-action="down" data-i="${i}" aria-label="Move ${esc(item.name)} down">↓</button>
+          <button type="button" class="icon-btn small danger" data-action="remove" data-i="${i}" aria-label="Remove ${esc(item.name)}">✕</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+
+  list.querySelectorAll("[data-action='qty']").forEach((inp) => {
+    inp.addEventListener("change", () => {
+      const it = state.queue[Number(inp.dataset.i)];
+      if (it) it.quantity = Math.max(1, Math.min(99, Math.floor(Number(inp.value) || 1)));
+      renderQueue();
+    });
+  });
+  list.querySelectorAll("button[data-action]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.i);
+      if (btn.dataset.action === "remove") state.queue.splice(i, 1);
+      if (btn.dataset.action === "up" && i > 0) [state.queue[i - 1], state.queue[i]] = [state.queue[i], state.queue[i - 1]];
+      if (btn.dataset.action === "down" && i < state.queue.length - 1) [state.queue[i + 1], state.queue[i]] = [state.queue[i], state.queue[i + 1]];
+      renderQueue();
+    });
+  });
+
+  // drag reorder
+  let dragIndex = null;
+  list.querySelectorAll(".queue-item").forEach((el) => {
+    el.addEventListener("dragstart", (e) => { dragIndex = Number(el.dataset.i); el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; });
+    el.addEventListener("dragend", () => { el.classList.remove("dragging"); dragIndex = null; });
+    el.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; });
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const to = Number(el.dataset.i);
+      if (dragIndex === null || dragIndex === to) return;
+      const [moved] = state.queue.splice(dragIndex, 1);
+      state.queue.splice(to, 0, moved);
+      renderQueue();
+    });
+  });
+}
+
+function addToQueue(record) {
+  const existing = state.queue.find((i) => i.medicine_id === record.id);
+  if (existing) { existing.quantity += 1; renderQueue(); toast(`${record.name} quantity increased.`); return; }
+  state.queue.push({
+    medicine_id: record.id,
+    name: record.name,
+    main_use: record.main_use || "",
+    age_range: record.age_range || "",
+    generic: record.generic || "",
+    quantity: 1,
+  });
+  renderQueue();
+  toast(`${record.name} added to queue. ✅`);
 }
 
 $("detailAdd").addEventListener("click", () => {
   if (!state.selected) return;
-  if (state.cart.some((i) => i.medicine_id === state.selected.id)) {
-    toast("This medicine is already in the bill.");
-    return showView("billing");
-  }
-  state.cart.push({ medicine_id: state.selected.id, name: state.selected.name, quantity: 1, unit_price: 0 });
-  renderCart();
-  toast(`${state.selected.name} added to the bill. Enter the unit price.`);
+  addToQueue(state.selected);
   showView("billing");
 });
-$("clearCart").addEventListener("click", () => { state.cart = []; renderCart(); });
-$("workerName").addEventListener("input", renderCart);
-$("workerConfirm").addEventListener("change", renderCart);
 
-function renderInvoice(bill) {
-  const invoice = $("invoice");
-  invoice.classList.remove("empty-state");
-  invoice.innerHTML = `
-    <div class="invoice-head"><strong>MediChat Pharmacy</strong><div>Verified billing · MediChat</div></div>
-    <div class="invoice-row"><span>Bill #${bill.id}</span><span>${esc(bill.created_at)}</span></div>
-    <div class="invoice-row"><span>Worker</span><span>${esc(bill.worker_name)}</span></div>
-    <hr style="border:0;border-top:1px solid var(--line)">
-    ${bill.items.map((i) => `<div class="invoice-row"><span>${esc(i.name)} × ${i.quantity}</span><span>${Number(i.line_total).toFixed(2)}</span></div>`).join("")}
-    <div class="invoice-row invoice-total"><span>Total</span><span>${Number(bill.total).toFixed(2)}</span></div>
-    <div style="margin-top:12px;font-size:11px;color:var(--muted)">Worker-confirmed bill · Medicines verified against local records. Not a prescription.</div>`;
-  $("printBill").hidden = false;
-}
-
-$("generateBill").addEventListener("click", async () => {
-  $("billMessage").textContent = "Creating bill…";
+async function addBySearchInput() {
+  const q = $("billSearch").value.trim();
+  if (!q) return toast("Medicine name type pannunga.");
   try {
-    const bill = await api("/api/bill", {
-      method: "POST",
-      body: JSON.stringify({
-        worker_name: $("workerName").value,
-        confirmed: $("workerConfirm").checked,
-        items: state.cart,
-      }),
-    });
-    state.lastBill = bill;
-    renderInvoice(bill);
-    state.cart = [];
-    $("workerConfirm").checked = false;
-    renderCart();
-    $("billMessage").textContent = `Bill #${bill.id} created successfully.`;
-    toast(`Bill #${bill.id} generated.`);
-    loadBills();
-  } catch (err) {
-    $("billMessage").textContent = err.message;
-    toast(err.message);
-  }
+    const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    const rec = data.results?.[0];
+    if (!rec) return toast("Medicine kidaikala. Different name try pannunga.");
+    const full = await api(`/api/medicine/${rec.id}`);
+    addToQueue(full);
+    $("billSearch").value = "";
+  } catch (err) { toast(err.message); }
+}
+$("billAddBtn").addEventListener("click", addBySearchInput);
+$("billSearch").addEventListener("keydown", (e) => { if (e.key === "Enter" && $("billSuggestions").hidden) { e.preventDefault(); addBySearchInput(); } });
+setupSearch("billSearch", "billSuggestions", async (rec) => {
+  try { addToQueue(await api(`/api/medicine/${rec.id}`)); $("billSearch").value = ""; } catch (err) { toast(err.message); }
 });
 
-$("printBill").addEventListener("click", () => window.print());
+$("clearCart").addEventListener("click", () => { stopAnnouncement(); state.queue = []; renderQueue(); renderPrediction(null); $("billMessage").textContent = ""; toast("Queue cleared."); });
+
+/* ---------- Prediction ---------- */
+const CONDITION_RULES = [
+  { name: "Cold & fever", keys: ["fever", "cold", "cough", "sneez", "runny nose", "nasal", "congestion", "sore throat", "flu", "body pain", "headache"], weight: 1 },
+  { name: "Allergy / rhinitis", keys: ["allerg", "itch", "hives", "rhinitis", "sneez", "runny nose", "watery eyes"], weight: 1 },
+  { name: "Pain & inflammation", keys: ["pain", "inflammation", "swelling", "ache", "sprain", "muscle", "back pain", "joint"], weight: 1 },
+  { name: "Acidity / gastric discomfort", keys: ["acidity", "acid", "reflux", "gastric", "ulcer", "heartburn", "indigestion", "stomach"], weight: 1.1 },
+  { name: "Infection (doctor review needed)", keys: ["antibiotic", "infection", "bacterial", "amoxicillin", "azithromycin", "ciprofloxacin"], weight: 1.2 },
+  { name: "Diabetes management", keys: ["diabetes", "insulin", "metformin", "glucose", "blood sugar"], weight: 1.2 },
+  { name: "Blood pressure / heart care", keys: ["blood pressure", "hypertension", "bp", "cholesterol", "heart", "cardiac"], weight: 1.1 },
+];
+
+function detectConditions(items) {
+  const text = items.map((i) => `${i.name} ${i.generic} ${i.main_use}`).join(" ").toLowerCase();
+  const scored = CONDITION_RULES.map((r) => {
+    const hits = r.keys.filter((k) => text.includes(k));
+    return { name: r.name, score: hits.length * r.weight, hits };
+  }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score);
+  if (!scored.length) return [{ name: "General symptom relief", confidence: "Low", reason: "Selected medicines purpose clear-aa match aagala." }];
+  const top = scored.slice(0, 2);
+  return top.map((r, idx) => ({
+    name: r.name,
+    confidence: r.score >= 3 ? "High" : r.score >= 1.5 ? "Medium" : "Low",
+    reason: idx === 0 ? "Most medicines indha purpose-kku match aagudhu." : "Second possible reason based on combination.",
+  }));
+}
+
+function safetyWarnings(items) {
+  const warnings = [];
+  const text = items.map((i) => `${i.name} ${i.generic} ${i.main_use} ${i.age_range}`).join(" ").toLowerCase();
+  const hasAntibiotic = /antibiotic|amoxicillin|azithromycin|ciprofloxacin|infection|bacterial/.test(text);
+  const hasPainFever = /fever|pain|paracetamol|acetaminophen/.test(text);
+  const hasDiabetes = /diabetes|insulin|metformin|glucose/.test(text);
+  const hasBP = /blood pressure|hypertension|\bbp\b|amlodipine|telmisartan/.test(text);
+  if (hasAntibiotic && hasPainFever) warnings.push("Antibiotic + fever/pain medicines combination irukku. Infection chance irukkalaam; prescription and dosage doctor/pharmacist kitta confirm pannunga.");
+  if (hasDiabetes && hasBP) warnings.push("Diabetes and BP related medicines together irukku. Idhu regular treatment-aa irukkalaam, aana dosage/interaction doctor kitta confirm pannunga.");
+  items.forEach((i) => { const age = ageFlag(i.age_range); if (age.flag) warnings.push(`${i.name}: ${i.age_range}. Age restriction irukku, kudukkura mun check pannunga.`); });
+  const names = items.map((i) => i.name.toLowerCase());
+  const dup = names.find((n, i) => names.indexOf(n) !== i);
+  if (dup) warnings.push("Same medicine repeat aagudhu. Double dosing avoid panna quantity check pannunga.");
+  return [...new Set(warnings)].slice(0, 3);
+}
+
+function renderPrediction(pred) {
+  const el = $("predictionCard");
+  if (!pred) {
+    el.innerHTML = `<div class="prediction-empty"><div class="prediction-icon" aria-hidden="true">🩺</div><p class="prediction-empty-title">No prediction yet</p><p class="prediction-empty-text">Add medicines and press <strong>Bill &amp; Announce</strong>. MediChat will estimate the likely reason based on the selected combination.</p></div>`;
+    return;
+  }
+  const confClass = (c) => c.toLowerCase();
+  el.innerHTML = `
+    <div class="prediction-top">
+      <div class="prediction-icon" aria-hidden="true">🔎</div>
+      <div>
+        <p class="prediction-kicker">Based on ${pred.items.length} selected medicine${pred.items.length===1?"":"s"}</p>
+        <p class="prediction-title">Likely reason for purchase</p>
+      </div>
+    </div>
+    <div class="prediction-conditions">
+      ${pred.conditions.map((c) => `
+        <div class="condition-card">
+          <div class="condition-row"><strong>${esc(c.name)}</strong><span class="confidence ${confClass(c.confidence)}">${esc(c.confidence)} confidence</span></div>
+          <p>${esc(c.reason)}</p>
+        </div>`).join("")}
+    </div>
+    ${pred.warnings.length ? `<div class="prediction-warnings"><strong>⚠️ Safety check</strong><ul>${pred.warnings.map((w)=>`<li>${esc(w)}</li>`).join("")}</ul></div>` : `<div class="prediction-safe">✅ No obvious safety flag from the selected names. Still verify prescription and age restrictions.</div>`}
+    <p class="prediction-disclaimer">This is only an estimate based on the medicines selected, not a diagnosis. Please consult a doctor if symptoms continue.</p>`;
+}
+
+function buildAnnouncementScript(items, pred) {
+  const lines = [];
+  lines.push("Vanakkam! Ungaloda medicines-a oru quick-aa sollren.");
+  items.forEach((item) => lines.push(queueLine(item)));
+  if (pred.conditions.length) {
+    const main = pred.conditions[0];
+    const second = pred.conditions[1];
+    let reason = `Indha combination paatha, ${main.name.toLowerCase()} reason-aa irukkalaam. Confidence ${main.confidence}.`;
+    if (second) reason += ` Innonnu possibility: ${second.name.toLowerCase()}, confidence ${second.confidence}.`;
+    lines.push(reason);
+  }
+  if (pred.warnings.length) lines.push("Oru chinna safety note: " + pred.warnings[0]);
+  lines.push("Idhu estimate mattum, diagnosis illa. Symptoms continue aana doctor-a consult pannunga.");
+  return lines;
+}
+
+/* ---------- Gemini TTS + browser fallback ---------- */
+function getGeminiKey() { return localStorage.getItem("medichat.geminiKey") || ""; }
+function setGeminiKey(v) { localStorage.setItem("medichat.geminiKey", v.trim()); }
+
+async function geminiSpeak(text) {
+  const key = getGeminiKey();
+  if (!key) throw new Error("No Gemini API key");
+  const model = localStorage.getItem("medichat.geminiTtsModel") || "Gemini 3.8 Flash-Lite TTS";
+  const prompt = `Speak in a friendly, natural, conversational Tanglish tone, like a helpful pharmacist talking to a customer. Moderate pace, clear pronunciation, no robotic delivery.\n\nText to speak:\n${text}`;
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
+      },
+      model
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || `Gemini TTS failed (${res.status})`);
+  const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+  if (!part) throw new Error("No audio returned by Gemini TTS");
+  const mime = part.inlineData.mimeType || "audio/wav";
+  const src = makeAudioSrc(mime, part.inlineData.data);
+  await playAudio(src);
+}
+
+function base64ToBytes(base64) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function pcmToWav(bytes, sampleRate = 24000) {
+  const buffer = new ArrayBuffer(44 + bytes.length);
+  const view = new DataView(buffer);
+  const write = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+  write(0, "RIFF"); view.setUint32(4, 36 + bytes.length, true); write(8, "WAVE");
+  write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  write(36, "data"); view.setUint32(40, bytes.length, true);
+  new Uint8Array(buffer, 44).set(bytes);
+  return new Blob([buffer], { type: "audio/wav" });
+}
+function makeAudioSrc(mime, base64) {
+  if (/audio\/L16|pcm/i.test(mime)) {
+    const m = mime.match(/rate=(\d+)/i);
+    const rate = m ? Number(m[1]) : 24000;
+    return URL.createObjectURL(pcmToWav(base64ToBytes(base64), rate));
+  }
+  return `data:${mime};base64,${base64}`;
+}
+function playAudio(src) {
+  return new Promise((resolve, reject) => {
+    stopAudioOnly();
+    const audio = new Audio(src);
+    state.announcement.audio = audio;
+    audio.onended = () => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); resolve(); };
+    audio.onerror = () => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); reject(new Error("Audio playback failed")); };
+    audio.play().catch((e) => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); reject(e); });
+  });
+}
+
+function browserSpeak(text) {
+  return new Promise((resolve, reject) => {
+    if (!("speechSynthesis" in window)) return reject(new Error("Speech not supported"));
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text).replace(/[*#]/g, " "));
+    u.lang = "en-IN";
+    u.rate = Number(localStorage.getItem("medichat.rate") || 0.95);
+    const voices = window.speechSynthesis.getVoices();
+    const match = pickVoice(voices, "en-IN") || voices.find((v) => /en/i.test(v.lang));
+    if (match) u.voice = match;
+    u.onend = resolve;
+    u.onerror = (e) => reject(new Error(e.error || "speech error"));
+    window.speechSynthesis.speak(u);
+  });
+}
+
+async function speakLine(text) {
+  if (state.announcement.muted) return;
+  try {
+    if (getGeminiKey()) await geminiSpeak(text);
+    else await browserSpeak(text);
+  } catch (err) {
+    // fallback to browser if Gemini fails
+    if (getGeminiKey()) {
+      try { await browserSpeak(text); return; } catch (_) {}
+    }
+    console.warn("TTS error", err);
+  }
+}
+
+function stopAudioOnly() {
+  if (state.announcement.audio) { state.announcement.audio.pause(); state.announcement.audio.src = ""; state.announcement.audio = null; }
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+function stopAnnouncement() {
+  state.announcement.playing = false;
+  state.announcement.idx = -1;
+  clearTimeout(state.announcement.timer);
+  stopAudioOnly();
+  renderQueue();
+}
+async function playAnnouncement(items, lines) {
+  stopAnnouncement();
+  state.announcement.lines = lines;
+  state.announcement.lastScript = lines.join("\n");
+  state.announcement.playing = true;
+  $("billReplayBtn").disabled = false;
+  // line 0 = intro, next N = queue items, rest = prediction/safety/disclaimer
+  for (let i = 0; i < lines.length; i++) {
+    if (!state.announcement.playing) return;
+    const queueIdx = i >= 1 && i <= items.length ? i - 1 : -1;
+    state.announcement.idx = queueIdx;
+    renderQueue();
+    $("billMessage").textContent = `Speaking ${i + 1}/${lines.length}…`;
+    if (!state.announcement.muted) await speakLine(lines[i]);
+    else await new Promise((r) => { state.announcement.timer = setTimeout(r, 500); });
+  }
+  state.announcement.playing = false;
+  state.announcement.idx = -1;
+  renderQueue();
+  $("billMessage").textContent = state.announcement.muted ? "Announcement finished (muted)." : "Announcement finished. ✅";
+}
+
+$("billAnnounceBtn").addEventListener("click", async () => {
+  if (!state.queue.length) return toast("Queue empty. Add medicines first.");
+  stopAnnouncement();
+  const pred = { items: [...state.queue], conditions: detectConditions(state.queue), warnings: safetyWarnings(state.queue) };
+  state.lastPrediction = pred;
+  renderPrediction(pred);
+  const lines = buildAnnouncementScript(state.queue, pred);
+  await playAnnouncement([...state.queue], lines);
+});
+
+$("billReplayBtn").addEventListener("click", async () => {
+  if (!state.announcement.lastScript) return toast("Bill pannina piragu replay available.");
+  const lines = state.announcement.lastScript.split("\n").filter(Boolean);
+  await playAnnouncement(state.lastPrediction?.items || [...state.queue], lines);
+});
+
+$("billMuteBtn").addEventListener("click", () => {
+  state.announcement.muted = !state.announcement.muted;
+  $("billMuteBtn").setAttribute("aria-pressed", String(state.announcement.muted));
+  $("billMuteBtn").textContent = state.announcement.muted ? "🔇 Unmute" : "🔊 Mute";
+  if (state.announcement.muted) stopAudioOnly();
+  toast(state.announcement.muted ? "Voice muted." : "Voice unmuted.");
+});
 
 async function loadBills() {
   $("billHistory").innerHTML = skeletonBlock(2);
   try {
     const data = await api("/api/bills");
     $("billHistory").innerHTML = data.bills.length
-      ? data.bills.map((b) => `<button type="button" data-id="${b.id}" aria-label="Open bill ${b.id}"><span>Bill #${b.id} · ${esc(b.worker_name)}</span><strong>${Number(b.total).toFixed(2)}</strong></button>`).join("")
+      ? data.bills.map((b) => `<div class="bill-history-item"><span>Bill #${b.id} · ${esc(b.worker_name)}</span><strong>${Number(b.total).toFixed(2)}</strong></div>`).join("")
       : '<div class="empty-state">No bills yet.</div>';
-    $("billHistory").querySelectorAll("button").forEach((b) => {
-      b.addEventListener("click", async () => {
-        try {
-          const bill = await api(`/api/bill/${b.dataset.id}`);
-          renderInvoice(bill);
-        } catch (err) { toast(err.message); }
-      });
-    });
   } catch (err) {
     $("billHistory").innerHTML = errorState(err.message);
   }
@@ -623,6 +904,13 @@ $("ttsRate").addEventListener("input", (e) => {
 });
 $("ttsRate").value = localStorage.getItem("medichat.rate") || 1;
 $("rateValue").textContent = Number($("ttsRate").value).toFixed(1);
+$("geminiTtsKey").value = localStorage.getItem("medichat.geminiKey") || "";
+$("geminiTtsModel").value = localStorage.getItem("medichat.geminiTtsModel") || "Gemini 3.8 Flash-Lite TTS";
+$("saveGeminiKey").addEventListener("click", () => {
+  localStorage.setItem("medichat.geminiKey", $("geminiTtsKey").value.trim());
+  localStorage.setItem("medichat.geminiTtsModel", $("geminiTtsModel").value.trim() || "Gemini 3.8 Flash-Lite TTS");
+  toast("TTS settings saved.");
+});
 
 $("reindexBtn").addEventListener("click", async () => {
   $("reindexMsg").textContent = "Rebuilding…";
@@ -651,7 +939,7 @@ setLanguage(lang(), false);
 refreshVoiceOptions();
 if ("speechSynthesis" in window) window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoiceOptions);
 $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-renderCart();
+renderQueue();
 loadStatus();
 const initial = location.hash.replace("#", "");
 if (VIEWS.includes(initial) && initial !== "home") showView(initial, false);

@@ -85,9 +85,9 @@
             <em>Try speaking →</em>
           </button>
           <button type="button" class="quick-card" data-view="billing">
-            <span class="quick-icon amber" aria-hidden="true">▤</span>
-            <strong>Generate bill</strong>
-            <span>Confirm items and create a counter bill.</span>
+            <span class="quick-icon amber" aria-hidden="true">🧾</span>
+            <strong>Bill &amp; announce</strong>
+            <span>Queue medicines, hear purposes, get a likely reason.</span>
             <em>Open billing →</em>
           </button>
           <button type="button" class="quick-card" data-view="database">
@@ -173,34 +173,42 @@
       <!-- BILLING -->
       <section class="view" id="view-billing" tabindex="-1" aria-labelledby="billingTitle">
         <div class="view-head">
-          <div><div class="eyebrow">Step 06 · Billing</div><h2 id="billingTitle">Generate bill</h2></div>
-          <p class="view-lead">The worker confirms medicines, quantities and prices before the final bill is created.</p>
+          <div><div class="eyebrow">Billing counter 💊</div><h2 id="billingTitle">Bill &amp; announce medicines</h2></div>
+          <p class="view-lead">Add medicines to the queue, then press Bill. MediChat will announce each purpose in Tanglish and estimate why the customer may be buying them.</p>
         </div>
         <div class="billing-layout">
           <div class="panel">
-            <div class="panel-title">Current bill</div>
-            <div class="field-row">
-              <label>Worker name<input id="workerName" type="text" aria-label="Worker name" placeholder="Enter worker name" /></label>
-              <button type="button" class="btn btn-outline" id="clearCart">Clear cart</button>
+            <div class="panel-title">Selected medicines queue <span class="queue-count" id="queueCount">0 items</span></div>
+            <div class="queue-search">
+              <label class="sr-only" for="billSearch">Search medicine to add</label>
+              <div class="search-wrap" id="billSearchWrap">
+                <span class="search-symbol" aria-hidden="true">⌕</span>
+                <input id="billSearch" type="search" autocomplete="off" role="combobox" aria-label="Search medicine to add to queue" aria-expanded="false" aria-controls="billSuggestions" aria-autocomplete="list" placeholder="Search medicine name to add…" />
+                <button type="button" class="btn btn-primary" id="billAddBtn" aria-label="Add medicine">Add</button>
+                <div class="suggestions" id="billSuggestions" role="listbox" aria-label="Medicine suggestions" hidden></div>
+              </div>
             </div>
-            <div class="table-scroll cart-scroll">
-              <table class="cart-table">
-                <caption class="sr-only">Medicines in the current bill</caption>
-                <thead><tr><th scope="col">Medicine</th><th scope="col">Qty</th><th scope="col">Unit price</th><th scope="col">Total</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
-                <tbody id="cartBody"><tr><td colspan="5" class="empty-state">No items yet — add one from Search Medicine.</td></tr></tbody>
-              </table>
+            <div class="queue-list" id="queueList" aria-live="polite" aria-label="Selected medicines queue">
+              <div class="empty-state">No medicines yet. Search and add a medicine to the queue. 💊</div>
             </div>
-            <div class="totals">
-              <div><span>Items</span><strong id="cartItems">0</strong></div>
-              <div class="grand"><span>Grand total</span><strong id="cartTotal">0.00</strong></div>
+            <div class="queue-actions">
+              <button type="button" class="btn btn-primary" id="billAnnounceBtn" aria-label="Bill and announce medicines">🧾 Bill &amp; Announce</button>
+              <button type="button" class="btn btn-outline" id="billReplayBtn" aria-label="Replay announcement" disabled>↻ Replay</button>
+              <button type="button" class="btn btn-outline" id="billMuteBtn" aria-label="Mute or unmute voice" aria-pressed="false">🔊 Mute</button>
+              <button type="button" class="btn btn-outline" id="clearCart">Clear queue</button>
             </div>
-            <label class="confirm-line"><input type="checkbox" id="workerConfirm" /> I confirm the medicines, quantities and prices are correct.</label>
-            <button type="button" class="btn btn-primary wide" id="generateBill" disabled aria-disabled="true" title="Add an item, enter a worker name and confirm to continue">Generate final bill</button>
             <div class="form-message" id="billMessage" role="status" aria-live="polite"></div>
+            <div class="safety-strip">⚠️ Estimate only — not a diagnosis or prescription. Confirm age restrictions and check with a doctor/pharmacist when needed.</div>
           </div>
-          <div class="panel invoice-panel">
-            <div class="panel-title">Bill preview <button type="button" class="btn btn-mini" id="printBill" hidden aria-label="Print bill">Print</button></div>
-            <div id="invoice" class="invoice empty-state" aria-live="polite">Bill will appear here after confirmation.</div>
+          <div class="panel prediction-panel">
+            <div class="panel-title">Likely Reason for Purchase</div>
+            <div id="predictionCard" class="prediction-card" aria-live="polite">
+              <div class="prediction-empty">
+                <div class="prediction-icon" aria-hidden="true">🩺</div>
+                <p class="prediction-empty-title">No prediction yet</p>
+                <p class="prediction-empty-text">Add medicines and press <strong>Bill &amp; Announce</strong>. MediChat will estimate the likely reason based on the selected combination.</p>
+              </div>
+            </div>
             <div class="panel-title sub">Recent bills</div>
             <div id="billHistory" class="bill-history" aria-live="polite">No bills yet.</div>
           </div>
@@ -233,8 +241,15 @@
         </div>
         <div class="settings-grid">
           <div class="panel">
-            <div class="panel-title">Voice &amp; answers</div>
-            <label for="ttsLang">Language
+            <div class="panel-title">Voice &amp; announcements</div>
+            <label for="geminiTtsKey">Gemini API key (for realistic TTS)
+              <input id="geminiTtsKey" type="password" autocomplete="off" placeholder="Paste Gemini API key" aria-label="Gemini API key" />
+            </label>
+            <label for="geminiTtsModel">Gemini TTS model
+              <input id="geminiTtsModel" type="text" value="Gemini 3.8 Flash-Lite TTS" aria-label="Gemini TTS model" />
+            </label>
+            <p class="hint">Bill announcements use Gemini TTS when a key is set. Without a key, MediChat uses your browser voice (still works). Enter a Gemini API key to use Gemini TTS. Model name is configurable.</p>
+            <label for="ttsLang">Answer language
               <select id="ttsLang" aria-label="Answer and voice language">
                 <option value="en-US">English (US)</option>
                 <option value="en-GB">English (UK)</option>
@@ -247,7 +262,7 @@
                 <option value="ur-IN">اردو (Urdu)</option>
               </select>
             </label>
-            <label for="ttsVoice">Voice
+            <label for="ttsVoice">Browser fallback voice
               <select id="ttsVoice" aria-label="Speech voice">
                 <option value="auto">Auto (best match)</option>
                 <option value="adam">Adam</option>
@@ -259,7 +274,10 @@
             <label for="ttsRate">Speaking rate <span id="rateValue">1.0</span>
               <input id="ttsRate" type="range" min="0.5" max="1.6" step="0.1" value="1" aria-label="Speaking rate" />
             </label>
-            <button type="button" class="btn btn-outline" id="testVoice" aria-label="Test voice output">Test voice</button>
+            <div class="settings-row">
+              <button type="button" class="btn btn-outline" id="testVoice" aria-label="Test voice output">Test voice</button>
+              <button type="button" class="btn btn-outline" id="saveGeminiKey" aria-label="Save Gemini settings">Save TTS settings</button>
+            </div>
             <div class="shortcuts">
               <strong>Keyboard</strong>
               <span><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> search</span>
